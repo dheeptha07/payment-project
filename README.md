@@ -1,68 +1,262 @@
 # Payment Lab
 
-A portfolio learning project: a Spring Boot payment API with PostgreSQL transactions, Kafka delivery, a Python/scikit-learn fraud service and a React monitoring UI. This is a local demo using synthetic balances and risk data; it is **not suitable for real money or production use**.
+A local payment-processing demo built to explore how a distributed system can accept transfers, protect balances, flag suspicious payments, and recover from processing failures.
 
-## Run
+**Status:** In progress  
+**Scope:** Simulated money and synthetic fraud data  
+**Deployment:** Local Docker Compose
 
-Prerequisites: Docker Desktop with Compose, at least 4 GB of memory, and internet access for images and dependencies. From this directory:
+> This project is for learning and demonstration. It is not production-ready and must not be used for real payments.
+
+## Features
+
+- User registration and login with expiring bearer sessions.
+- Transfers between accounts using the recipient's registered email.
+- Balances and transaction history displayed in Indian rupees.
+- Duplicate-request protection using idempotency keys.
+- Asynchronous payment processing through Kafka.
+- Fraud detection using an amount rule and a synthetic-data machine learning model.
+- Retries and a dead-letter topic for failed messages.
+- An admin dashboard with transaction monitoring and CSV reports.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    UI["React dashboard"] --> API["Spring Boot API"]
+    API --> DB[("PostgreSQL")]
+    DB --> OUT["Outbox publisher"]
+    OUT --> K["Kafka"]
+    K --> W["Payment worker"]
+    W --> F["Fraud service"]
+    W --> DB
+    K --> DLT["Dead-letter topic"]
+```
+
+The API and worker are part of the same Spring Boot application. The fraud service runs separately. PostgreSQL, Kafka, the API, the fraud service, and the frontend run as separate containers locally.
+
+### How a payment is processed
+
+1. The API saves a `PENDING` payment and an outbox record together in a database transaction.
+2. The outbox publisher sends the payment ID to Kafka.
+3. A worker receives the message and requests a fraud score.
+4. If the payment is flagged, it is held without transferring money.
+5. Otherwise, the worker locks the payment and account rows, checks the balance, and updates the accounts and ledger in a database transaction.
+6. If processing fails, the message is retried and may be sent to a dead-letter topic for investigation.
+
+An accepted request is not necessarily a completed payment. The dashboard displays the current payment status.
+
+### Preventing duplicate payments and overspending
+
+Each payment request includes an **idempotency key**. Repeating the same request with the same key returns the existing payment. Reusing the key with different payment details returns a conflict.
+
+The worker locks the relevant account rows in a consistent order before checking and changing balances. It also checks the payment's status under a lock so a repeated message does not settle an already completed payment again.
+
+## Technology stack
+
+| Component | Technology |
+| --- | --- |
+| API and payment worker | Java, Spring Boot, Spring Kafka |
+| Database | PostgreSQL |
+| Message broker | Apache Kafka |
+| Fraud service | Python, FastAPI, scikit-learn |
+| Frontend | React, Vite |
+| Local deployment | Docker Compose |
+| Verification | Python smoke test and load script |
+
+## Run locally
+
+### Prerequisites
+
+- Docker Desktop with Docker Compose
+- Internet access for the initial downloads
+- Python 3 to run the test scripts
+
+### Start the application
+
+From the project directory, run:
 
 ```bash
 docker compose up --build
 ```
 
-Open http://localhost:3000. Kafka may take a minute to start; wait and retry if the first action fails. Create two users, sign into the second and click Refresh to get its account ID, then sign into the first and send a payment. Click Refresh to see processing. Every new user receives 100,000 demo cents; this is intentionally simulated money. The admin login is `admin@example.com` / `change-me-now` unless `ADMIN_EMAIL` and `ADMIN_PASSWORD` are set in the shell or `.env` before the first start. Admin creation only occurs if that email does not exist; changing the password environment variable does not reset an existing admin. To remove all local data, `docker compose down -v` destroys the database volume.
+Open [http://localhost:3000](http://localhost:3000).
 
-## How correctness works
+The first build may take several minutes. Kafka and the API may need additional time to become ready.
 
-1. The API writes a PENDING payment and outbox row in the same PostgreSQL transaction. `(sender_id, idempotency_key)` is unique: a retry with the same payload returns the existing payment; a different payload gives 409. The API acknowledges acceptance, not completion.
-2. A scheduled publisher sends outbox entries to Kafka and marks them published after broker acknowledgment. A crash between these steps can publish duplicates. Multiple publishers may also publish the same row; the consumer must tolerate that.
-3. The consumer calls the fraud service, then locks the payment row and exits if it is already final. It locks both account rows in UUID order and, in the same database transaction, checks funds, changes balances, inserts two signed ledger entries and marks the payment complete. A flagged or insufficient-funds payment moves no money. Simultaneous withdrawals cannot spend the same balance twice.
-4. On consumer errors Spring Kafka retries three times, then publishes to `payment-requests.DLT`. A failed DLT publish is configured to fail rather than silently acknowledge. A DLT payment remains PENDING and requires operator investigation and manual replay (below). Kafka topics use single-broker development defaults. Database recovery depends on PostgreSQL volume survival. This setup does not provide replicated high availability.
+### Try a transfer
 
-Balances are integer cents in one implied currency. History is limited to the latest 100 entries; the admin view shows 200 and CSV exports up to 10,000. Fraud scoring is a tiny logistic regression model trained at startup on synthetic amount-only data plus a fixed amount rule. Scores have no demonstrated accuracy; flagged transfers are held, not automatically reviewed. There is no Redis in this first version: adding a cache to balance checks would complicate correctness, and no cache-performance claim is made.
+1. Create two user accounts.
+2. Sign in as one user.
+3. Enter the other user's registered email and a small amount.
+4. Submit the payment.
+5. Refresh the dashboard to check the payment status and balance.
 
-## API
+Each new user starts with **₹1,000.00 in simulated funds**.
 
-Use `Authorization: Bearer <token>` except on registration/login. Tokens expire after 24 hours, are stored as hashes, and are held only in browser memory. Money amounts are integer cents. Example:
+### Admin dashboard
 
-```bash
-curl -s localhost:8080/api/register -H 'Content-Type: application/json' -d '{"email":"alice@example.com","password":"password123"}'
-curl -s localhost:8080/api/login -H 'Content-Type: application/json' -d '{"email":"alice@example.com","password":"password123"}'
-curl -s localhost:8080/api/account -H "Authorization: Bearer $TOKEN"
-curl -s localhost:8080/api/payments -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -H 'Idempotency-Key: payment-001' -d '{"recipientAccountId":"RECIPIENT_UUID","amountCents":2500}'
-curl -s localhost:8080/api/payments -H "Authorization: Bearer $TOKEN"
+For the local demo, sign in using:
+
+```text
+Email: admin@example.com
+Password: change-me-now
 ```
 
-Admin endpoints: `GET /api/admin/payments`, `GET /api/admin/analytics`, `GET /api/admin/report.csv`. User history includes incoming and outgoing payments. Admin reports are aggregate counts and total amounts per status.
+The admin dashboard shows transaction statuses and allows a CSV report to be downloaded.
 
-## Failure recovery and inspection
+The admin email, password, and starting balance can be configured using the `ADMIN_EMAIL`, `ADMIN_PASSWORD`, and `DEMO_STARTING_BALANCE_CENTS` environment variables before the first startup.
 
-A crash before the outbox mark can cause duplicate publication; a crash after settlement but before Kafka commits the offset can cause redelivery. Both are safe because final payments are checked under lock. If the fraud service remains down long enough to exhaust retries, the record goes to the DLT. After restoring it, an operator can republish a **known pending** ID by resetting its outbox row:
+Changing the admin password environment variable does not reset an existing admin account.
+
+### Stop the application
+
+```bash
+docker compose down
+```
+
+This stops the containers while retaining the database volume.
+
+To remove the database volume and its data as well:
+
+```bash
+docker compose down -v
+```
+
+## Currency and amounts
+
+The interface displays amounts in Indian rupees and paise:
+
+```text
+100 paise = ₹1.00
+```
+
+The existing database and API still use field names such as `amount_cents` and `amountCents`. In this demo, each stored unit is interpreted as **one paisa**.
+
+For example:
+
+```json
+{
+  "recipientEmail": "recipient@example.com",
+  "amountCents": 150
+}
+```
+
+This represents a payment of **₹1.50**.
+
+The CSV report's `amount_cents` column also contains amounts in paise. Currency exchange and multi-currency support are not implemented.
+
+## API overview
+
+Registration and login are public. Other endpoints require:
+
+```text
+Authorization: Bearer <token>
+```
+
+Admin endpoints also require the admin role. Sessions expire after 24 hours.
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| POST | `/api/register` | Create a user account |
+| POST | `/api/login` | Obtain a bearer token |
+| GET | `/api/account` | View the signed-in user's account and balance |
+| POST | `/api/payments` | Submit a payment using an `Idempotency-Key` header |
+| GET | `/api/payments` | View incoming and outgoing payments |
+| GET | `/api/admin/payments` | View recent transactions as an administrator |
+| GET | `/api/admin/analytics` | View counts and total amounts by status |
+| GET | `/api/admin/report.csv` | Download a transaction report |
+
+The payment API also supports `recipientAccountId` for the existing test scripts. Use either the recipient's email or account ID in a request.
+
+Use a new idempotency key for a new payment. If retrying an uncertain request, reuse the same key with the same payment details.
+
+## Fraud detection
+
+The fraud service combines:
+
+1. A fixed amount rule.
+2. A logistic regression model trained on a small synthetic, amount-only dataset.
+
+Payments of **₹5,000.00 or more** are flagged by the amount rule.
+
+The model is included to demonstrate integration with a machine learning service. Its scores are not calibrated or validated against real fraud data and should not be interpreted as real-world fraud probabilities.
+
+## Testing
+
+With the application running, execute:
+
+```bash
+python scripts/smoke_test.py
+```
+
+The smoke test creates demo accounts and checks that:
+
+- Simultaneous withdrawals cannot overspend the starting balance in the tested scenario.
+- Repeating the same payment request with the same idempotency key debits the account only once.
+- Reusing an idempotency key with different payment details returns a conflict.
+
+The test accounts remain in the local database. The script assumes the default starting balance.
+
+### Failure scenarios tested locally
+
+The following scenarios were exercised during development:
+
+- A payment submitted while Kafka was stopped remained pending and completed after Kafka restarted.
+- A payment failed while the fraud service was stopped, reached the dead-letter topic, and was manually replayed after the service recovered.
+- In the replay test, the sender was debited once.
+- A ₹5,000 payment was flagged by the amount rule, and the sender's balance did not change.
+
+These observations come from individual local tests. They do not prove correctness under every possible failure or concurrency scenario.
+
+## Performance measurement
+
+The included `scripts/load.py` script submits concurrent payment requests and reports request acceptance throughput and latency.
+
+One local run produced:
+
+| Measurement | Result |
+| --- | ---: |
+| Requests | 100 |
+| Concurrent workers | 10 |
+| Successful HTTP responses | 100 |
+| Request acceptance throughput | 26.63 requests/second |
+| Median latency | 278.03 ms |
+| 95th-percentile latency | 784.75 ms |
+
+These results are from a single local run and are not production benchmarks.
+
+The script measures **API request acceptance**, not the time taken for payments to complete settlement. Each request submits one paisa.
+
+To run it, set the `TOKEN` environment variable to the sender's login token and `RECIPIENT` to the recipient's account UUID. Optional `N` and `WORKERS` environment variables control request count and concurrency.
+
+## Failure recovery
+
+If the fraud service is unavailable, the payment worker retries processing. After retries are exhausted, the message may be sent to:
+
+```text
+payment-requests.DLT
+```
+
+The payment remains pending until it is investigated and replayed.
+
+After restoring the fraud service, an operator can reset the outbox record for a **known pending payment**:
 
 ```bash
 docker compose exec db psql -U payments -d payments -c "UPDATE outbox SET published_at=NULL WHERE payment_id='PAYMENT_UUID' AND EXISTS (SELECT 1 FROM payments WHERE id=outbox.payment_id AND status='PENDING');"
 ```
 
-This does not remove the old DLT record. Keep an operational record and investigate the root cause first. A replay of a final payment is ignored. Inspect the DLT with Kafka tools inside the broker container; exact tool path can vary by image. This demo has no DLT dashboard or automatic redrive.
+Replace `PAYMENT_UUID` with the payment ID being recovered.
 
-## Measure and verify
+This causes the payment to be published again. It does not delete the historical dead-letter message. The project does not currently include automatic redrive or a dead-letter management dashboard.
 
-`scripts/load.py` submits concurrent requests with unique keys and reports acceptance throughput and p50/p95 latency. It does **not** measure settlement latency; inspect final statuses separately. For example:
+## Current limitations
 
-```bash
-TOKEN='login-token' RECIPIENT='recipient-uuid' N=100 WORKERS=10 python3 scripts/load.py
-```
-
-To demonstrate correctness, use two simultaneous requests with different keys whose combined amounts exceed the balance; after processing, only the affordable transfer should complete. Submit the same request/key twice and verify a single payment and two ledger entries. Restart the API and fraud service during a run; inspect payments, balances, and the DLT, then replay any pending payment as described above. Query ledger entries with `docker compose exec db psql -U payments -d payments` and compare sums per payment. These are experiment instructions, not a claim that the end-to-end scenarios have been executed in every environment.
-
-## Limits and next steps
-
-The demo lacks TLS, session revocation, rate limiting, password reset, secure secret management, migrations, detailed observability, configurable risk thresholds, a review workflow, currency handling, reconciliation and comprehensive automated integration tests. Kafka and Postgres are single instances. The seeded funds are not represented as double-entry funding transactions. Use isolated credentials and never expose the demo publicly. Before claiming reliability, add Testcontainers concurrency and crash/replay integration tests, instrument end-to-end latency and traces, use a real validated fraud dataset and document precision/recall, and test replicated deployment and disaster recovery. Redis, AWS deployment and a formal sync-vs-async performance comparison are future work.
-
-An automated smoke test creates three disposable demo accounts and verifies concurrent overspending and idempotency using the running stack:
-
-```bash
-python3 scripts/smoke_test.py
-```
-
-The smoke test assumes the default starting balance and waits up to 60 seconds for each payment batch. It does not test crash recovery, inspect the DLT, or prove correctness under every timing scenario.
+- The fraud model uses synthetic, amount-only data and has not been validated against real fraud.
+- Kafka and PostgreSQL run as single instances locally.
+- Replicated high availability and disaster recovery have not been demonstrated.
+- Comprehensive integration and crash-recovery tests are still needed.
+- End-to-end settlement latency and distributed tracing are not yet measured.
+- TLS, production authentication controls, rate limiting, secret management, database migrations, and reconciliation need further work.
+- Initial demo balances are not represented as funding ledger entries.
+- Redis, AWS deployment, and a synchronous-versus-asynchronous performance comparison are future work.
