@@ -189,14 +189,23 @@ Use a new idempotency key for a new payment. If retrying an uncertain request, r
 
 ## Fraud detection
 
-The fraud service combines:
+The fraud service combines rule-based checks with a logistic regression model. It considers:
 
-1. A fixed amount rule.
-2. A logistic regression model trained on a small synthetic, amount-only dataset.
+- **Payment amount**
+- **Recent payment frequency:** the number of earlier attempts by the sender in the previous 10 minutes
+- **Recipient history:** whether the sender has previously completed a payment to the recipient
+- **Amount compared with recent history:** how the payment compares with the sender's completed payments over the previous 30 days, when at least three are available
 
-Payments of **₹5,000.00 or more** are flagged by the amount rule.
+The service applies two fixed rules:
 
-The model is included to demonstrate integration with a machine learning service. Its scores are not calibrated or validated against real fraud data and should not be interpreted as real-world fraud probabilities.
+1. Payments of **₹5,000 or more** are flagged by the amount rule.
+2. A payment is flagged when the sender has made **10 or more prior payment attempts within the previous 10 minutes**.
+
+Recent attempts include payments that are pending, declined, or flagged. The model can also flag a payment below either rule threshold.
+
+The model is trained on a synthetic dataset with artificial labels. Its scores are not calibrated or validated against real fraud data, so this implementation is a demonstration rather than a real-world fraud detection system.
+
+The worker calculates transaction context while processing a payment. Because the context is not saved as a snapshot when the request is accepted, it can change between retries or during concurrent activity.
 
 ## Testing
 
@@ -213,6 +222,18 @@ The smoke test creates demo accounts and checks that:
 - Reusing an idempotency key with different payment details returns a conflict.
 
 The test accounts remain in the local database. The script assumes the default starting balance.
+
+### Fraud frequency test
+
+With the application running:
+
+```bash
+python scripts/fraud_context_test.py
+```
+
+This test creates two demo accounts and submits 11 small payments. It checks that the first ten complete, the eleventh is flagged for high payment frequency, and the flagged payment does not change either balance.
+
+The test accounts and payments remain in the local database.
 
 ### Failure scenarios tested locally
 
@@ -246,6 +267,8 @@ The script measures **API request acceptance**, not the time taken for payments 
 
 To run it, set the `TOKEN` environment variable to the sender's login token and `RECIPIENT` to the recipient's account UUID. Optional `N` and `WORKERS` environment variables control request count and concurrency.
 
+> The 100-request result above was recorded before the frequency rule was added. With the current detector, a high-volume run can result in many payments being flagged even when the API accepts every request. Request acceptance throughput does not measure completed-payment throughput.
+> 
 ## Failure recovery
 
 If the fraud service is unavailable, the payment worker retries processing. After retries are exhausted, the message may be sent to:
@@ -268,7 +291,7 @@ This causes the payment to be published again. It does not delete the historical
 
 ## Current limitations
 
-- The fraud model uses synthetic, amount-only data and has not been validated against real fraud.
+- The fraud model uses synthetic training data and artificial labels. Its scores have not been calibrated or validated against real fraud, and transaction context is not snapshotted at request acceptance.
 - Kafka and PostgreSQL run as single instances locally.
 - Replicated high availability and disaster recovery have not been demonstrated.
 - Comprehensive integration and crash-recovery tests are still needed.
