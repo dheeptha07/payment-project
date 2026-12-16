@@ -15,7 +15,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Check out code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Start payment stack
         run: docker compose up --build -d
