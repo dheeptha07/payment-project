@@ -6,3 +6,13 @@ CREATE TABLE IF NOT EXISTS ledger_entries (id BIGSERIAL PRIMARY KEY, payment_id 
 CREATE TABLE IF NOT EXISTS outbox (id BIGSERIAL PRIMARY KEY, payment_id UUID UNIQUE NOT NULL REFERENCES payments(id), published_at TIMESTAMPTZ);
 CREATE INDEX IF NOT EXISTS payments_created_idx ON payments(created_at DESC);
 CREATE INDEX IF NOT EXISTS payments_sender_created_idx ON payments(sender_id, created_at, id);
+CREATE TABLE IF NOT EXISTS payment_reviews (
+  id BIGSERIAL PRIMARY KEY,
+  payment_id UUID NOT NULL UNIQUE REFERENCES payments(id),
+  reviewer_id UUID NOT NULL REFERENCES users(id),
+  decision TEXT NOT NULL CHECK (decision IN ('APPROVE', 'REJECT')),
+  outcome TEXT NOT NULL CHECK (outcome IN ('COMPLETED', 'DECLINED', 'REJECTED')),
+  note TEXT NOT NULL DEFAULT '',
+  original_reason TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);

@@ -58,6 +58,9 @@ jobs:
       - name: Check fraud frequency detection
         run: python3 scripts/fraud_context_test.py
       
+      - name: Check admin payment reviews
+        run: python3 scripts/review_test.py
+
       - name: Collect recovery diagnostics
         if: failure()
         run: |

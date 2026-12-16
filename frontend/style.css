@@ -43,3 +43,19 @@ th { background: #edf5ef; color: #728b7b; }
 .notice.error { background: #faeae7; color: #943d30; }
 .report-strip { border-left: 3px solid #b88e6d; }
 .footer-dot { background: #8caa96; }
+/* Admin review controls */
+.actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.actions .button {
+  padding: 7px 9px;
+  white-space: nowrap;
+}
+
+.rejected {
+  background: #faeae7;
+  color: #9c4637;
+}
