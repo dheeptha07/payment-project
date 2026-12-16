@@ -65,6 +65,22 @@ The worker locks the relevant account rows in a consistent order before checking
 | Verification | Python smoke test and load script |
 
 ## Run locally
+### Get the project
+
+Clone the repository and enter the project folder:
+
+```bash
+git clone https://github.com/dheeptha07/payment-project.git
+cd payment-project
+```
+
+Start the application:
+
+```bash
+docker compose up --build
+```
+
+Once the services have started, open [http://localhost:3000](http://localhost:3000). The first build may take several minutes.
 
 ### Prerequisites
 
