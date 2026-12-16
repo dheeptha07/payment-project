@@ -1,0 +1,64 @@
+name: Payment integration checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    name: Smoke and recovery checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Start payment stack
+        run: docker compose up --build -d
+
+      - name: Wait for API
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import time
+          import urllib.error
+          import urllib.request
+
+          deadline = time.monotonic() + 180
+          while time.monotonic() < deadline:
+              request = urllib.request.Request(
+                  'http://localhost:8080/api/login',
+                  data=b'{"email":"readiness@example.com","password":"not-a-password"}',
+                  headers={'Content-Type': 'application/json'},
+                  method='POST',
+              )
+              try:
+                  urllib.request.urlopen(request, timeout=5).close()
+              except urllib.error.HTTPError as error:
+                  if error.code == 401:
+                      print('API is ready')
+                      break
+              except (urllib.error.URLError, TimeoutError, OSError):
+                  pass
+              time.sleep(3)
+          else:
+              raise SystemExit('API did not become ready in time')
+          PY
+
+      - name: Check concurrent withdrawals and idempotency
+        run: python3 scripts/smoke_test.py
+
+      - name: Check outage recovery and replay
+        run: python3 scripts/recovery_test.py
+
+      - name: Show service logs on failure
+        if: failure()
+        run: docker compose logs --no-color --tail=150
+
+      - name: Stop test containers
+        if: always()
+        run: docker compose down -v
