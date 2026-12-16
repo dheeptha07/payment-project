@@ -57,7 +57,21 @@ jobs:
 
       - name: Check fraud frequency detection
         run: python3 scripts/fraud_context_test.py
+      
+      - name: Collect recovery diagnostics
+        if: failure()
+        run: |
+          echo "=== Container status ==="
+          docker compose ps -a
 
+          echo "=== API and fraud logs ==="
+          docker compose logs --no-color --tail=200 api fraud || true
+
+          echo "=== Recent payments and outbox ==="
+          docker compose exec -T db psql -U payments -d payments -c "SELECT p.id, p.status, p.reason, o.published_at FROM payments p LEFT JOIN outbox o ON o.payment_id=p.id ORDER BY p.created_at DESC LIMIT 10;" || true
+
+          echo "=== Kafka topics ==="
+          docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || true
       - name: Show service logs on failure
         if: failure()
         run: docker compose logs --no-color --tail=150
