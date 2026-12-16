@@ -5,3 +5,4 @@ CREATE TABLE IF NOT EXISTS payments (id UUID PRIMARY KEY, sender_id UUID NOT NUL
 CREATE TABLE IF NOT EXISTS ledger_entries (id BIGSERIAL PRIMARY KEY, payment_id UUID NOT NULL REFERENCES payments(id), account_id UUID NOT NULL REFERENCES accounts(id), amount_cents BIGINT NOT NULL, UNIQUE(payment_id,account_id));
 CREATE TABLE IF NOT EXISTS outbox (id BIGSERIAL PRIMARY KEY, payment_id UUID UNIQUE NOT NULL REFERENCES payments(id), published_at TIMESTAMPTZ);
 CREATE INDEX IF NOT EXISTS payments_created_idx ON payments(created_at DESC);
+CREATE INDEX IF NOT EXISTS payments_sender_created_idx ON payments(sender_id, created_at, id);
