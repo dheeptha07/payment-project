@@ -291,6 +291,41 @@ This causes the payment to be published again. It does not delete the historical
 
 ## Current limitations
 
+## Admin review of flagged payments
+
+Administrators can review flagged payments from the transaction dashboard.
+
+- **Approve:** Attempts to settle the payment after checking the sender's current balance.
+- **Reject:** Marks the payment as rejected without moving money.
+- **History:** Shows the decision, reviewer, note, outcome, and original fraud reason.
+
+Funds are not reserved while a payment is flagged. An approved payment can therefore be declined if the sender no longer has sufficient funds.
+
+Review decisions are restricted to administrators. A payment is locked during review so competing review requests cannot both settle it.
+
+## Fraud analytics dashboard
+
+The admin dashboard displays:
+
+- Daily payment and flagged counts for the last seven calendar days.
+- Flagged payment reasons, including reasons for payments already reviewed.
+
+Dates are grouped by **payment creation date in UTC**. Historical flagged counts include reviewed payments, so a payment that was flagged and then approved can count as both flagged and completed.
+
+The dashboard uses demo transactions and synthetic fraud scoring. A flagged payment is not a confirmed case of fraud.
+
+### Analytics test
+
+With the application running:
+
+```bash
+python scripts/fraud_insights_test.py
+```
+
+The test checks admin-only access and confirms that a reviewed payment remains in the historical flagged count with its original reason. It creates demo data that remains in the local database.
+
+The analytics test also runs as part of the GitHub Actions integration workflow.
+
 - The fraud model uses synthetic training data and artificial labels. Its scores have not been calibrated or validated against real fraud, and transaction context is not snapshotted at request acceptance.
 - Kafka and PostgreSQL run as single instances locally.
 - Replicated high availability and disaster recovery have not been demonstrated.
