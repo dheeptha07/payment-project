@@ -199,7 +199,7 @@ function App() {
   }
 
   async function report() {
-    const response = await fetch('/api/admin/report.csv', {
+    const response = await fetch('/api/admin/report-detailed.csv', {
       headers: {
         Authorization: 'Bearer ' + token,
       },

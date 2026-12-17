@@ -63,7 +63,10 @@ jobs:
 
       - name: Check fraud analytics
         run: python3 scripts/fraud_insights_test.py
-        
+
+      - name: Check detailed CSV report
+        run: python3 scripts/report_test.py
+
       - name: Collect recovery diagnostics
         if: failure()
         run: |
