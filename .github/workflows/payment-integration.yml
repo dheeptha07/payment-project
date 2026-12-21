@@ -76,6 +76,9 @@ jobs:
 
       - name: Check session logout
         run: python3 scripts/logout_test.py
+ 
+      - name: Check payment timing metrics
+        run: python3 scripts/payment_timing_test.py
 
       - name: Collect recovery diagnostics
         if: failure()

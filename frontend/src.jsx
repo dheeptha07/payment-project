@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
 import FraudInsights from './FraudInsights';
+import PaymentTiming from './PaymentTiming';
 
 // The API uses names such as amount_cents.
 // In this demo, one stored unit is interpreted as one paisa.
@@ -606,7 +607,7 @@ function App() {
                 ↓ &nbsp;Download CSV
               </button>
             </div>
-
+            <PaymentTiming token={token} refreshKey={lastUpdated} />
             <FraudInsights
               token={token}
               refreshKey={lastUpdated}
