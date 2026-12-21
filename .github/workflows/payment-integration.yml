@@ -13,6 +13,7 @@ jobs:
     name: Smoke and recovery checks
     runs-on: ubuntu-latest
     timeout-minutes: 25
+
     steps:
       - name: Check out code
         uses: actions/checkout@v6
@@ -29,6 +30,7 @@ jobs:
           import urllib.request
 
           deadline = time.monotonic() + 180
+
           while time.monotonic() < deadline:
               request = urllib.request.Request(
                   'http://localhost:8080/api/login',
@@ -36,6 +38,7 @@ jobs:
                   headers={'Content-Type': 'application/json'},
                   method='POST',
               )
+
               try:
                   urllib.request.urlopen(request, timeout=5).close()
               except urllib.error.HTTPError as error:
@@ -44,6 +47,7 @@ jobs:
                       break
               except (urllib.error.URLError, TimeoutError, OSError):
                   pass
+
               time.sleep(3)
           else:
               raise SystemExit('API did not become ready in time')
@@ -52,12 +56,15 @@ jobs:
       - name: Check concurrent withdrawals and idempotency
         run: python3 scripts/smoke_test.py
 
+      - name: Check concurrent idempotency requests
+        run: python3 scripts/idempotency_race_test.py
+
       - name: Check outage recovery and replay
         run: python3 scripts/recovery_test.py
 
       - name: Check fraud frequency detection
         run: python3 scripts/fraud_context_test.py
-      
+
       - name: Check admin payment reviews
         run: python3 scripts/review_test.py
 
@@ -81,6 +88,7 @@ jobs:
 
           echo "=== Kafka topics ==="
           docker compose exec -T kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list || true
+
       - name: Show service logs on failure
         if: failure()
         run: docker compose logs --no-color --tail=150
