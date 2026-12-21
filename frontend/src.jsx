@@ -268,7 +268,20 @@ function App() {
     });
   }
 
-  function signOut() {
+  async function signOut() {
+  setBusy(true);
+  setNotice(null);
+
+  try {
+    const response = await fetch('/api/logout', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token },
+    });
+
+    if (!response.ok && response.status !== 401) {
+      throw new Error('Sign-out failed.');
+    }
+
     setReviewHistory(null);
     setToken('');
     setRole('');
@@ -279,7 +292,15 @@ function App() {
     setFilter('ALL');
     setNotice(null);
     setKey(crypto.randomUUID());
+  } catch (error) {
+    setNotice({
+      type: 'error',
+      text: 'Could not sign out on the server. Check the connection and try again.',
+    });
+  } finally {
+    setBusy(false);
   }
+}
 
   const admin = role === 'ADMIN';
 

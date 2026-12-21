@@ -74,6 +74,9 @@ jobs:
       - name: Check detailed CSV report
         run: python3 scripts/report_test.py
 
+      - name: Check session logout
+        run: python3 scripts/logout_test.py
+
       - name: Collect recovery diagnostics
         if: failure()
         run: |
@@ -95,7 +98,7 @@ jobs:
 
           echo "=== Payment worker offsets ==="
           docker compose exec -T kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --group payment-workers || true
-          
+
       - name: Show service logs on failure
         if: failure()
         run: docker compose logs --no-color --tail=150
