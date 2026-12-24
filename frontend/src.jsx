@@ -4,7 +4,6 @@ import './style.css';
 import FraudInsights from './FraudInsights';
 import PaymentTiming from './PaymentTiming';
 
-// The API uses names such as amount_cents.
 // In this demo, one stored unit is interpreted as one paisa.
 const money = (n) =>
   new Intl.NumberFormat('en-IN', {
@@ -31,8 +30,29 @@ const date = (value) => {
   return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString();
 };
 
+const paymentDate = (value) => {
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString();
+};
+
+const paymentTime = (value) => {
+  const d = new Date(value);
+
+  return Number.isNaN(d.getTime())
+    ? '—'
+    : d.toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+};
+
 const shortId = (id) =>
   id ? `${id.slice(0, 8)}…${id.slice(-4)}` : '—';
+
+const statusLabel = (value) => {
+  const text = String(value || 'Unknown').toLowerCase();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+};
 
 function App() {
   const [token, setToken] = useState('');
@@ -164,7 +184,9 @@ function App() {
     if (!recipient.trim() || amountPaise === null) {
       setNotice({
         type: 'error',
-        text: 'Enter a recipient email and an amount from ₹0.01 to ₹1,00,00,000.00, with at most two decimal places.',
+        text:
+          'Enter a recipient email and an amount from ₹0.01 to ' +
+          '₹1,00,00,000.00, with at most two decimal places.',
       });
       return;
     }
@@ -181,15 +203,16 @@ function App() {
         }),
       });
 
-      // Keep the key if a request fails. Generate a new key only
-      // after the server acknowledges the current payment.
+      // Keep the same key if the request fails.
       setKey(crypto.randomUUID());
       setRecipient('');
       setAmount('');
 
       setNotice({
         type: 'success',
-        text: `Payment accepted · ${shortId(result.id)} · ${result.status}. Refresh to check progress.`,
+        text:
+          `Payment accepted · ${shortId(result.id)} · ` +
+          `${result.status}. Refresh to check progress.`,
       });
 
       try {
@@ -271,53 +294,57 @@ function App() {
   }
 
   async function signOut() {
-  setBusy(true);
-  setNotice(null);
-
-  try {
-    const response = await fetch('/api/logout', {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + token },
-    });
-
-    if (!response.ok && response.status !== 401) {
-      throw new Error('Sign-out failed.');
-    }
-
-    setReviewHistory(null);
-    setToken('');
-    setRole('');
-    setAccount(null);
-    setRows([]);
-    setStats([]);
-    setLoaded(false);
-    setFilter('ALL');
-    setPaymentSearch('');
+    setBusy(true);
     setNotice(null);
-    setKey(crypto.randomUUID());
-  } catch (error) {
-    setNotice({
-      type: 'error',
-      text: 'Could not sign out on the server. Check the connection and try again.',
-    });
-  } finally {
-    setBusy(false);
+
+    try {
+      const response = await fetch('/api/logout', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + token,
+        },
+      });
+
+      if (!response.ok && response.status !== 401) {
+        throw new Error('Sign-out failed.');
+      }
+
+      setReviewHistory(null);
+      setToken('');
+      setRole('');
+      setAccount(null);
+      setRows([]);
+      setStats([]);
+      setLoaded(false);
+      setFilter('ALL');
+      setPaymentSearch('');
+      setNotice(null);
+      setKey(crypto.randomUUID());
+    } catch (error) {
+      setNotice({
+        type: 'error',
+        text:
+          'Could not sign out on the server. ' +
+          'Check the connection and try again.',
+      });
+    } finally {
+      setBusy(false);
+    }
   }
-}
 
   const admin = role === 'ADMIN';
-
   const searchText = paymentSearch.trim().toLowerCase();
 
-const filtered = rows.filter((row) => {
-  const matchesStatus =
-    filter === 'ALL' || row.status === filter;
+  const filtered = rows.filter((row) => {
+    const matchesStatus =
+      filter === 'ALL' || row.status === filter;
 
-  const matchesPaymentId =
-    String(row.id || '').toLowerCase().includes(searchText);
+    const matchesPaymentId = String(row.id || '')
+      .toLowerCase()
+      .includes(searchText);
 
-  return matchesStatus && matchesPaymentId;
-});
+    return matchesStatus && matchesPaymentId;
+  });
 
   const counts = Object.fromEntries(
     stats.map((item) => [item.status, Number(item.count)])
@@ -445,7 +472,9 @@ const filtered = rows.filter((row) => {
                   setNotice(null);
                 }}
               >
-                {mode === 'login' ? 'Create an account' : 'Sign in'}
+                {mode === 'login'
+                  ? 'Create an account'
+                  : 'Sign in'}
               </button>
             </p>
 
@@ -551,72 +580,71 @@ const filtered = rows.filter((row) => {
           <>
             <div className="admin-metrics">
               <div className="metric">
-                <div className="metric-label">
-                  TOTAL TRANSACTIONS <span>↗</span>
-                </div>
-
+                <div className="metric-label">Total transactions</div>
                 <div className="metric-value">
                   {total.toLocaleString()}
                 </div>
-
                 <p>Across all statuses</p>
               </div>
 
               <div className="metric">
-                <div className="metric-label">
-                  COMPLETED <span className="green">●</span>
-                </div>
-
+                <div className="metric-label">Completed</div>
                 <div className="metric-value">
                   {completed.toLocaleString()}
                 </div>
-
                 <p>Payments processed</p>
               </div>
 
-              <div className="metric">
-                <div className="metric-label">
-                  FLAGGED <span className="amber">●</span>
-                </div>
-
-                <div className="metric-value">
+              <button
+                type="button"
+                className="metric metric-flagged"
+                aria-pressed={filter === 'FLAGGED'}
+                onClick={() => {
+                  setFilter('FLAGGED');
+                  document
+                    .getElementById('transactions')
+                    ?.scrollIntoView({
+                      behavior: 'smooth',
+                      block: 'start',
+                    });
+                }}
+              >
+                <span className="metric-label">Flagged</span>
+                <span className="metric-value">
                   {(counts.FLAGGED || 0).toLocaleString()}
-                </div>
-
-                <p>Held for review</p>
-              </div>
+                </span>
+                <span className="metric-help">
+                  View flagged payments
+                </span>
+              </button>
 
               <div className="metric">
-                <div className="metric-label">
-                  PENDING <span className="blue">●</span>
-                </div>
-
+                <div className="metric-label">Pending</div>
                 <div className="metric-value">
                   {(counts.PENDING || 0).toLocaleString()}
                 </div>
-
                 <p>Awaiting processing</p>
               </div>
             </div>
 
-            <div className="report-strip">
-              <div>
-                <strong>Need the full picture?</strong>
-                <span>
-                  {' '}
-                  Export up to 10,000 transactions (amounts in paise).
-                </span>
-              </div>
-
-              <button
-                className="button secondary"
-                disabled={busy}
-                onClick={() => run(report)}
-              >
-                ↓ &nbsp;Download CSV
-              </button>
+            <div className="status-breakdown">
+              <strong>Status breakdown:</strong>{' '}
+              {stats.length === 0
+                ? 'No payment totals yet.'
+                : stats
+                    .map(
+                      (item) =>
+                        `${statusLabel(item.status)}: ` +
+                        Number(item.count).toLocaleString()
+                    )
+                    .join(' · ')}
             </div>
-            <PaymentTiming token={token} refreshKey={lastUpdated} />
+
+            <PaymentTiming
+              token={token}
+              refreshKey={lastUpdated}
+            />
+
             <FraudInsights
               token={token}
               refreshKey={lastUpdated}
@@ -691,7 +719,9 @@ const filtered = rows.filter((row) => {
                   </label>
 
                   <label>
-                    Amount <span className="label-unit">IN RUPEES</span>
+                    Amount{' '}
+                    <span className="label-unit">IN RUPEES</span>
+
                     <input
                       type="number"
                       min="0.01"
@@ -712,8 +742,8 @@ const filtered = rows.filter((row) => {
                     Payments are processed asynchronously.
                     <br />
                     <span>
-                      Keep the details unchanged if you retry a failed
-                      request.
+                      Keep the details unchanged if you retry a
+                      failed request.
                     </span>
                   </p>
 
@@ -727,7 +757,7 @@ const filtered = rows.filter((row) => {
           </div>
         )}
 
-        <section className="activity">
+        <section className="activity" id="transactions">
           <div className="activity-head">
             <div>
               <div className="eyebrow">
@@ -735,7 +765,9 @@ const filtered = rows.filter((row) => {
               </div>
 
               <h2>
-                {admin ? 'Recent transactions' : 'Transaction history'}
+                {admin
+                  ? 'Recent transactions'
+                  : 'Transaction history'}
               </h2>
 
               <p>
@@ -744,17 +776,34 @@ const filtered = rows.filter((row) => {
                   : 'Showing up to 100 recent transactions.'}
               </p>
             </div>
-            
-            <label className="filter-label">
-  Payment ID
 
-  <input
-    type="search"
-    value={paymentSearch}
-    onChange={(event) => setPaymentSearch(event.target.value)}
-    placeholder="Search payment ID"
-  />
-</label>
+            {admin && (
+              <button
+                type="button"
+                className="button secondary export-button"
+                disabled={busy}
+                onClick={() => run(report)}
+                title={
+                  'Export up to 10,000 transactions; ' +
+                  'amounts are in paise'
+                }
+              >
+                ↓ &nbsp;Export CSV
+              </button>
+            )}
+
+            <label className="filter-label">
+              Payment ID
+
+              <input
+                type="search"
+                value={paymentSearch}
+                onChange={(event) =>
+                  setPaymentSearch(event.target.value)
+                }
+                placeholder="Search payment ID"
+              />
+            </label>
 
             <label className="filter-label">
               Status
@@ -777,31 +826,51 @@ const filtered = rows.filter((row) => {
             <table>
               <thead>
                 <tr>
-                  <th>TRANSACTION</th>
-                  {!admin && <th>TYPE</th>}
-                  <th>AMOUNT</th>
-                  <th>STATUS</th>
-                  <th>RISK SCORE</th>
-                  <th>REASON</th>
-                  <th>DATE</th>
-                  {admin && <th>REVIEW</th>}
+                  <th>Transaction</th>
+                  {!admin && <th>Type</th>}
+                  <th className="amount-heading">Amount</th>
+                  <th>Status</th>
+                  <th>Risk score</th>
+                  <th>Reason</th>
+                  <th>Date</th>
+                  <th>Time</th>
+                  {admin && <th>Review</th>}
                 </tr>
               </thead>
 
               <tbody>
                 {filtered.map((row) => (
-                  <tr key={row.id}>
+                  <tr
+                    key={row.id}
+                    className={
+                      row.status === 'FLAGGED' ? 'flagged-row' : ''
+                    }
+                  >
                     <td>
                       <div className="transaction-cell">
-                        <span className="transaction-icon">↗</span>
+                        <strong title={row.id}>
+                          {shortId(row.id)}
+                        </strong>
 
-                        <div>
-                          <strong title={row.id}>
-                            {shortId(row.id)}
-                          </strong>
+                        <button
+                          type="button"
+                          className="button secondary copy-id"
+                          aria-label={`Copy payment ID ${row.id}`}
+                          onClick={() =>
+                            run(async () => {
+                              await navigator.clipboard.writeText(
+                                row.id
+                              );
 
-                          <small title={row.id}>{row.id}</small>
-                        </div>
+                              setNotice({
+                                type: 'success',
+                                text: 'Payment ID copied.',
+                              });
+                            })
+                          }
+                        >
+                          Copy
+                        </button>
                       </div>
                     </td>
 
@@ -809,7 +878,8 @@ const filtered = rows.filter((row) => {
                       <td>
                         {account && row.sender_id === account.id
                           ? 'Sent'
-                          : account && row.recipient_id === account.id
+                          : account &&
+                              row.recipient_id === account.id
                             ? 'Received'
                             : '—'}
                       </td>
@@ -822,7 +892,8 @@ const filtered = rows.filter((row) => {
                     <td>
                       <span
                         className={
-                          'status ' + String(row.status).toLowerCase()
+                          'status ' +
+                          String(row.status).toLowerCase()
                         }
                       >
                         <i /> {row.status}
@@ -830,13 +901,15 @@ const filtered = rows.filter((row) => {
                     </td>
 
                     <td>
-                      {row.fraud_score == null
+                      {row.fraud_score == null ||
+                      !Number.isFinite(Number(row.fraud_score))
                         ? '—'
-                        : Number(row.fraud_score).toFixed(4)}
+                        : Number(row.fraud_score).toFixed(2)}
                     </td>
 
                     <td>{row.reason || '—'}</td>
-                    <td>{date(row.created_at)}</td>
+                    <td>{paymentDate(row.created_at)}</td>
+                    <td>{paymentTime(row.created_at)}</td>
 
                     {admin && (
                       <td>
@@ -846,7 +919,9 @@ const filtered = rows.filter((row) => {
                               <button
                                 className="button secondary"
                                 disabled={busy}
-                                onClick={() => decide(row, 'APPROVE')}
+                                onClick={() =>
+                                  decide(row, 'APPROVE')
+                                }
                               >
                                 Approve
                               </button>
@@ -854,7 +929,9 @@ const filtered = rows.filter((row) => {
                               <button
                                 className="button secondary"
                                 disabled={busy}
-                                onClick={() => decide(row, 'REJECT')}
+                                onClick={() =>
+                                  decide(row, 'REJECT')
+                                }
                               >
                                 Reject
                               </button>
@@ -923,9 +1000,10 @@ const filtered = rows.filter((row) => {
                 reviewHistory.items.map((item, index) => (
                   <p key={index}>
                     {item.decision} → {item.outcome} ·{' '}
-                    {item.reviewer_email} · {date(item.created_at)} ·
-                    Original reason: {item.original_reason || '—'} ·
-                    Note: {item.note || '—'}
+                    {item.reviewer_email} ·{' '}
+                    {date(item.created_at)} · Original reason:{' '}
+                    {item.original_reason || '—'} · Note:{' '}
+                    {item.note || '—'}
                   </p>
                 ))
               )}
