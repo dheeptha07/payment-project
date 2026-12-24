@@ -50,6 +50,7 @@ function App() {
   const [notice, setNotice] = useState(null);
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState('ALL');
+  const [paymentSearch, setPaymentSearch] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [lastUpdated, setLastUpdated] = useState('');
   const [mode, setMode] = useState('login');
@@ -291,6 +292,7 @@ function App() {
     setStats([]);
     setLoaded(false);
     setFilter('ALL');
+    setPaymentSearch('');
     setNotice(null);
     setKey(crypto.randomUUID());
   } catch (error) {
@@ -305,10 +307,17 @@ function App() {
 
   const admin = role === 'ADMIN';
 
-  const filtered =
-    filter === 'ALL'
-      ? rows
-      : rows.filter((row) => row.status === filter);
+  const searchText = paymentSearch.trim().toLowerCase();
+
+const filtered = rows.filter((row) => {
+  const matchesStatus =
+    filter === 'ALL' || row.status === filter;
+
+  const matchesPaymentId =
+    String(row.id || '').toLowerCase().includes(searchText);
+
+  return matchesStatus && matchesPaymentId;
+});
 
   const counts = Object.fromEntries(
     stats.map((item) => [item.status, Number(item.count)])
@@ -735,6 +744,17 @@ function App() {
                   : 'Showing up to 100 recent transactions.'}
               </p>
             </div>
+            
+            <label className="filter-label">
+  Payment ID
+
+  <input
+    type="search"
+    value={paymentSearch}
+    onChange={(event) => setPaymentSearch(event.target.value)}
+    placeholder="Search payment ID"
+  />
+</label>
 
             <label className="filter-label">
               Status
@@ -861,7 +881,7 @@ function App() {
                 {!loaded
                   ? 'Loading transactions…'
                   : rows.length
-                    ? 'No transactions match this status.'
+                    ? 'No transactions match your search and status filter.'
                     : 'No transactions yet. Your activity will appear here.'}
               </div>
             )}
